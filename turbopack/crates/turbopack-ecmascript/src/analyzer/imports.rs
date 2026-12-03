@@ -1274,6 +1274,16 @@ impl Visit for Analyzer<'_> {
                             if let Some((index, export)) = imported_binding {
                                 // This is a export of an imported binding. Rewrite to a true
                                 // reexport.
+                                //
+                                // Keep the import as a top-level usage: with side effect
+                                // optimization, the import reference belongs to the locals
+                                // module, but this export only exists in the facade module, so
+                                // tying the import to the export's liveness would remove it.
+                                self.program_decl_usage
+                                    .import_usages
+                                    .entry(index)
+                                    .or_default()
+                                    .make_side_effects();
                                 if let Some(export) = export {
                                     Export::ImportedBinding(
                                         index,
@@ -1431,7 +1441,11 @@ impl Visit for Analyzer<'_> {
         self.program_decl_usage
             .exports
             .insert(exported, local.to_id());
-        n.visit_children_with(self);
+        // Don't visit the identifiers: the local binding is not read at the top level here. A
+        // local declaration's usage is tied to the liveness of the export via
+        // `program_decl_usage.exports`; visiting `orig` would mark it as a top-level usage and
+        // keep every import it uses, even when the export is unused. Imported bindings are
+        // handled in `visit_named_export`.
     }
 
     fn visit_export_default_specifier(&mut self, n: &ExportDefaultSpecifier) {
